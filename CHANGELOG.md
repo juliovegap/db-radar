@@ -11,6 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+**Beacon timing adapts to slow (Long Range) advertisers; CSV header, download abort, remaining `volatile` cleanup (2026-12-09)**
+
+Lands the work the 2026-12-06 entry below listed as *Not included*. `beacon_proximity.cpp`: the lost-timeout
+(5 s), EMA time constants (0.5 s / 2 s) and trend window (4 s) assumed a tag heard at 5-10 Hz, but the Long Range
+companion tag advertises every 2 s — two missed packets at the edge of Coded-PHY range declared it lost (and wrote
+a spurious `beacon_last_fix.csv` row), and α ≈ 0.98 meant no RSSI smoothing. They now scale with the measured mean
+inter-arrival: lost = 4 × interval clamped to 5-20 s, τ = max(floor, 1.5× / 2× interval), trend window =
+max(4 s, 5 × interval); one gap counts at most 5 s toward the estimate. The old values are the floors, so a tag
+heard at ≥ 3 Hz behaves exactly as before. `beacon status` prints the live timeout and τ. `beacon_fix_log.cpp`
+seeks to the end before `ftell()` — in `"a"` mode newlib reports position 0 until the first write, so the CSV
+header was written again on every loss. `gpx_server.cpp`: the download loop stops and returns `ESP_FAIL` when
+`httpd_resp_send_chunk()` fails (client disconnected) instead of reading the rest of the file for nobody while
+holding the httpd task. `volatile` compound assignments rewritten in `device_manager.cpp` (`s_rot_acc`,
+`s_flush_acc`) and `gpx_server.cpp` (constant-time compare); no others remained (`navigation.cpp` had none).
+Build impact (static): RAM unchanged in both envs; flash +564 B (`db-radar`, 1,725,131 B) and +532 B (`db-radar-lr`, 1,717,103 B). Not run on hardware; the 1.5× / 2× factors are from a filter simulation, not field data.
+
 **C++20 `volatile` warnings in `beacon_proximity.cpp` and `field_log.cpp` (2026-12-06)**
 
 Compound assignment (`x++`) and chained assignment (`a = b = 0`) on `volatile` objects rewritten as plain
@@ -21,7 +37,7 @@ single-writer.
 (lost-timeout, EMA τ and trend window scaled to the measured inter-arrival), a seek-to-end fix in
 `beacon_fix_log.cpp`'s CSV-header check, a download-abort fix in `gpx_server.cpp` and the same `volatile` cleanup
 in `device_manager.cpp`/`navigation.cpp`/`gpx_server.cpp` — none of that code reached this tree (checked
-2026-12-08). Still open; see ROADMAP.md.
+2026-12-08). Since landed — see the 2026-12-09 entry above.
 
 ### Added
 

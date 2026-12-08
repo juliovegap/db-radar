@@ -92,13 +92,6 @@ distance, then calibrate the −100 dBm zone floor. Possible later: publish it f
 the default env if it matches it on rate and memory. Detail: [`docs/long_range.md`](docs/long_range.md),
 [ADR-0035](docs/adr/0035-long-range-as-separate-env.md).
 
-### Beacon timing for slow (Long Range) advertisers — described, never landed
-**Status**: Open. A 2026-12-06 session described adaptive beacon timing (lost-timeout, EMA τ and trend window
-scaled to the measured inter-arrival, so a 2 s Coded-PHY tag isn't declared lost after two missed packets), a
-seek-to-end fix for `beacon_fix_log.cpp`'s CSV-header check, a `gpx_server.cpp` download-abort fix and more
-`-Wvolatile` cleanup, but that code is not in the tree (checked 2026-12-08). Redo before field-testing `db-radar-lr`.
-Detail: [CHANGELOG.md](CHANGELOG.md) (2026-12-06, *Not included*).
-
 ### Quests *(design substantially resolved, feature not yet built)*
 **Severity**: Feature — design largely settled, implementation not started
 
@@ -310,6 +303,13 @@ arrives and turn it into a field-verified procedure.
 ---
 
 ## Resolved
+
+### Beacon timing for slow (Long Range) advertisers — Resolved (2026-12-09)
+A 2 s Coded-PHY tag was declared lost after two missed packets and got no RSSI smoothing; lost-timeout, EMA τ and
+trend window now scale with the measured advertising interval (fixed values are the floors). Landed together with
+the `beacon_fix_log` CSV-header fix, the `gpx_server` download abort and the remaining `-Wvolatile` cleanup. Built,
+not yet run on hardware — covered by the `db-radar-lr` hardware validation above. Detail:
+[CHANGELOG.md](CHANGELOG.md) (2026-12-09).
 
 ### FT-10: Touch Dead/Intermittent on Some Boards — CST820 Auto-Sleep — Resolved (2026-08-21)
 **Was**: touch worked briefly (right after a USB flash, or ~1-2s after a TP_RST pulse) then NACK'd

@@ -233,7 +233,8 @@ Zones prevent rapid oscillation at zone boundaries:
 ### Movement Trend Detection
 
 Diagnostic only — nothing in the system acts on the trend. Least-squares regression of `rssi_ema`
-against **real time** over a 4 s window, in dBm/second:
+against **real time** over a 4 s window (widened to 5 × the measured inter-arrival for slow advertisers,
+so it always holds ~5 samples to regress on — 10 s for the 2000 ms Long Range tag), in dBm/second:
 
 - `slope > +1 dBm/s` → APPROACHING
 - `slope < -1 dBm/s` → DEPARTING
@@ -323,7 +324,9 @@ Current configuration:
   mean inter-arrival** (8 s for the 2000 ms Long Range tag), capped at 20 s, so two missed packets at the
   edge of Coded-PHY range no longer count as "lost" (and no longer write a row to
   `beacon_last_fix.csv`). Until the second packet has been heard the interval is unknown and the plain
-  5 s applies.
+  5 s applies. A single gap counts at most 5 s toward the interval estimate, so one long dropout cannot
+  inflate the timeout for the next minute. `beacon status` prints the current timeout and both τ.
+  Code: `lostTimeoutMs()`, `emaTauS()`, `displayTauS()`, `trendWindowMs()` in `beacon_proximity.cpp`.
 
 **Expected**: 2 Hz → ~5 Hz, or ~10 Hz if the tag's advertising interval is reconfigured to 100 ms.
 Verify with `beacon status`, which now reports the **measured** mean inter-arrival in both ms and Hz.

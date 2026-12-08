@@ -122,6 +122,29 @@ static constexpr int      TREND_HISTORY_SIZE = 48;   // ≥ TREND_WINDOW_MS at 1
 // advertisements, which is unambiguous.
 static constexpr uint32_t BEACON_LOST_TIMEOUT_MS = 5000;
 
+// ── Rate-adaptive timing (slow advertisers) ──────────────────────────────────
+// Every constant above assumes a tag heard at 5-10 Hz. The Long Range companion tag
+// (db-radar-beacon, Coded PHY) advertises every 2 s, and at the edge of Coded range
+// losing two packets in a row is ordinary — with a fixed 5 s timeout that declared the
+// tag lost (and wrote a spurious beacon_last_fix.csv row), and τ=0.5 s gave α ≈ 0.98,
+// i.e. no RSSI smoothing at all. So each one scales with the *measured* mean
+// inter-arrival (g_state.sample_interval_ms), and the constants above become floors.
+// Each floor wins below its own crossover — τ fast ≤ 333 ms, trend ≤ 800 ms, τ display
+// ≤ 1 s, lost timeout ≤ 1.25 s — so a tag heard at ≥ 3 Hz behaves exactly as before.
+//   lost timeout  = 4 × interval, clamped to [5 s, 20 s]
+//   τ fast        = max(EMA_TAU_S,     1.5 × interval)
+//   τ display     = max(DISPLAY_TAU_S, 2.0 × interval)
+//   trend window  = max(TREND_WINDOW_MS, 5 × interval)  (≥ ~5 samples to regress on)
+// A single gap fed into the interval estimate is capped at MAX_GAP_FOR_INTERVAL_MS, so
+// one long dropout cannot inflate the estimate (and with it the lost timeout) for the
+// next minute. 5 s × 4 = the 20 s timeout ceiling.
+static constexpr uint32_t BEACON_LOST_TIMEOUT_MAX_MS = 20000;
+static constexpr float    LOST_TIMEOUT_INTERVALS     = 4.0f;
+static constexpr float    EMA_TAU_INTERVALS          = 1.5f;
+static constexpr float    DISPLAY_TAU_INTERVALS      = 2.0f;
+static constexpr float    TREND_WINDOW_INTERVALS     = 5.0f;
+static constexpr float    MAX_GAP_FOR_INTERVAL_MS    = 5000.0f;
+
 // ============================================================================
 // Module State
 // ============================================================================
@@ -183,6 +206,28 @@ static int g_trend_count = 0;  // How many samples in history
 static void applyTargetFromSettings();
 static void updateRSSI_EMA(int8_t raw, uint32_t now);
 static void calculateTrend();
+
+// Rate-adaptive timing — see "Rate-adaptive timing" above. All read
+// g_state.sample_interval_ms, so call them with g_state_mux held (or on a snapshot).
+// interval_ms <= 0 means "not measured yet": the fixed floors apply.
+static uint32_t lostTimeoutMs(float interval_ms) {
+    float t = LOST_TIMEOUT_INTERVALS * interval_ms;
+    if (t < (float)BEACON_LOST_TIMEOUT_MS)     t = (float)BEACON_LOST_TIMEOUT_MS;
+    if (t > (float)BEACON_LOST_TIMEOUT_MAX_MS) t = (float)BEACON_LOST_TIMEOUT_MAX_MS;
+    return (uint32_t)t;
+}
+static float emaTauS(float interval_ms) {
+    const float t = EMA_TAU_INTERVALS * interval_ms / 1000.0f;
+    return t > EMA_TAU_S ? t : EMA_TAU_S;
+}
+static float displayTauS(float interval_ms) {
+    const float t = DISPLAY_TAU_INTERVALS * interval_ms / 1000.0f;
+    return t > DISPLAY_TAU_S ? t : DISPLAY_TAU_S;
+}
+static uint32_t trendWindowMs(float interval_ms) {
+    const float t = TREND_WINDOW_INTERVALS * interval_ms;
+    return t > (float)TREND_WINDOW_MS ? (uint32_t)t : TREND_WINDOW_MS;
+}
 static void updateZone(float ema, uint32_t now, bool& zone_changed_out, ProximityZone& changed_to_out);
 static ProximityZone classifyRSSI(float rssi, ProximityZone current_zone);
 
@@ -278,21 +323,28 @@ static void updateRSSI_EMA(int8_t raw, uint32_t now) {
     } else {
         const float gap_ms = (float)(now - g_last_sample_ms);
 
+        // Measured mean inter-arrival — the direct read-out of whether §7.3a
+        // worked. Reported by `beacon status`, and since 2026-12 also what the
+        // rate-adaptive timing scales from. Smoothed heavily (α=0.1) because
+        // BLE inter-arrival is spiky by nature; one gap is capped so a single
+        // long dropout can't inflate it. Updated *before* the EMAs so their τ
+        // already reflects this sample's rate.
+        const float gap_for_interval =
+            gap_ms < MAX_GAP_FOR_INTERVAL_MS ? gap_ms : MAX_GAP_FOR_INTERVAL_MS;
+        if (g_state.sample_interval_ms <= 0.0f) g_state.sample_interval_ms = gap_for_interval;
+        else g_state.sample_interval_ms += 0.1f * (gap_for_interval - g_state.sample_interval_ms);
+
         // α from the *measured* gap, so a dropped advertisement widens that
         // sample's weight instead of skewing the effective time constant.
+        // τ itself is floored at EMA_TAU_S / DISPLAY_TAU_S and grows for slow
+        // advertisers — see "Rate-adaptive timing".
         const float dt_s = gap_ms / 1000.0f;
-        const float a_fast = 1.0f - expf(-dt_s / EMA_TAU_S);
-        const float a_slow = 1.0f - expf(-dt_s / DISPLAY_TAU_S);
+        const float a_fast = 1.0f - expf(-dt_s / emaTauS(g_state.sample_interval_ms));
+        const float a_slow = 1.0f - expf(-dt_s / displayTauS(g_state.sample_interval_ms));
 
         g_state.rssi_ema += a_fast * ((float)raw - g_state.rssi_ema);
         // Display EMA: second-stage slow smoothing on rssi_ema for the gauge ring
         g_state.rssi_display += a_slow * (g_state.rssi_ema - g_state.rssi_display);
-
-        // Measured mean inter-arrival — the direct read-out of whether §7.3a
-        // worked. Reported by `beacon status`. Smoothed heavily (α=0.1) because
-        // BLE inter-arrival is spiky by nature.
-        if (g_state.sample_interval_ms <= 0.0f) g_state.sample_interval_ms = gap_ms;
-        else g_state.sample_interval_ms += 0.1f * (gap_ms - g_state.sample_interval_ms);
     }
     g_last_sample_ms = now;
 
@@ -323,10 +375,14 @@ static void calculateTrend() {
     const int count = g_trend_count;
     const int index = g_trend_index;
     const uint32_t now = millis();
+    // Window widens for slow advertisers (≥ ~5 samples) — see "Rate-adaptive timing".
+    // At most ~TREND_WINDOW_INTERVALS samples fall inside it when it does, so the
+    // TREND_HISTORY_SIZE (48) ring is never the limit.
+    const uint32_t window_ms = trendWindowMs(g_state.sample_interval_ms);
     for (int i = 0; i < count; i++) {
         const int idx = (index - count + i + TREND_HISTORY_SIZE) % TREND_HISTORY_SIZE;
         // Keep only what falls inside the regression window
-        if ((uint32_t)(now - g_trend_history[idx].t_ms) <= TREND_WINDOW_MS) {
+        if ((uint32_t)(now - g_trend_history[idx].t_ms) <= window_ms) {
             snap[n++] = g_trend_history[idx];
         }
     }
@@ -673,7 +729,10 @@ void update() {
     float last_rssi_before_reset = -127.0f;
     float last_distance_before_reset = 99.9f;
     portENTER_CRITICAL(&g_state_mux);
-    if (g_state.last_seen_ms > 0 && (now - g_state.last_seen_ms) > BEACON_LOST_TIMEOUT_MS) {
+    // Timeout scales with the measured advertising interval (5-20 s) — see
+    // "Rate-adaptive timing". Read under the lock, before the resets below clear it.
+    if (g_state.last_seen_ms > 0 &&
+        (now - g_state.last_seen_ms) > lostTimeoutMs(g_state.sample_interval_ms)) {
         if (g_state.zone != ProximityZone::OUT_OF_RANGE || g_state.rssi_ema > -127.0f) {
             beacon_lost = true;
             // Captured before the resets below overwrite them — this is the
@@ -1039,9 +1098,13 @@ void debugPrintState() {
 
     Serial.println("[RSSI]");
     Serial.printf("  Raw: %d dBm\n", g_state.rssi_raw);
-    Serial.printf("  EMA: %.1f dBm (τ=%.2fs)\n", g_state.rssi_ema, EMA_TAU_S);
+    Serial.printf("  EMA: %.1f dBm (τ=%.2fs)\n", g_state.rssi_ema,
+                  emaTauS(g_state.sample_interval_ms));
     Serial.printf("  Display EMA: %.1f dBm (τ=%.2fs — drives ring width)\n",
-                  g_state.rssi_display, DISPLAY_TAU_S);
+                  g_state.rssi_display, displayTauS(g_state.sample_interval_ms));
+    Serial.printf("  Lost timeout: %lu ms (adapts to the advertising interval, %lu-%lu ms)\n",
+                  (unsigned long)lostTimeoutMs(g_state.sample_interval_ms),
+                  (unsigned long)BEACON_LOST_TIMEOUT_MS, (unsigned long)BEACON_LOST_TIMEOUT_MAX_MS);
     Serial.printf("  Found: %s\n", g_state.found ? "YES" : "NO");
     Serial.printf("  Last seen: %lu ms ago\n",
                   g_state.last_seen_ms > 0 ? millis() - g_state.last_seen_ms : 0);
@@ -1082,7 +1145,8 @@ void debugPrintState() {
         Serial.println("]");
     }
     Serial.printf("  Thresholds: ±%.1f dBm/s over a %lums window\n",
-                  TREND_APPROACHING_THRESHOLD, (unsigned long)TREND_WINDOW_MS);
+                  TREND_APPROACHING_THRESHOLD,
+                  (unsigned long)trendWindowMs(g_state.sample_interval_ms));
     Serial.println("---");
 
     Serial.println("[SCAN MODE]");

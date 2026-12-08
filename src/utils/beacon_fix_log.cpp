@@ -25,14 +25,19 @@ void logLoss(double lat, double lon, bool gps_valid, int sats, float hdop,
              float last_rssi_dbm, float last_distance_m) {
     if (!ensureLogsDir()) return;  // no SD card mounted — silently skip, see header comment
 
-    // Append mode creates the file on first call; ftell() right after fopen
-    // tells us whether it was empty (either brand new, or a prior run's
-    // call that got truncated to nothing) so the header gets written
-    // exactly once, not duplicated on every subsequent beacon loss.
+    // Append mode creates the file on first call. Whether it was empty (brand
+    // new, or a prior run's call that got truncated to nothing) decides if the
+    // header gets written — exactly once, not on every beacon loss.
+    //
+    // The explicit fseek(SEEK_END) is load-bearing: in "a" mode the initial
+    // stream position is implementation-defined (C11 7.21.5.3 only promises
+    // that *writes* go to the end), and newlib reports 0 until the first write.
+    // A bare ftell() right after fopen() would therefore see 0 on a non-empty
+    // file too and write a header line mid-file on every loss.
     FILE* f = fopen(FILE_PATH, "a");
     if (!f) return;
 
-    if (ftell(f) == 0) {
+    if (fseek(f, 0, SEEK_END) == 0 && ftell(f) == 0) {
         fprintf(f, "timestamp_utc,lat,lon,gps_valid,sats,hdop,last_rssi_dbm,last_distance_m\n");
     }
 

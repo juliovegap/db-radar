@@ -36,7 +36,6 @@ finder.
   auto-releases if you end up more than 100km away
 - **BLE beacon proximity** (50m zoom) — point the radar at a specific Bluetooth tag instead of a
   waypoint; an arc gauge and buzzer tone track signal strength continuously as you get closer
-  (opt-in `db-radar-lr` build also receives BLE Long Range / LE Coded tags)
 - **GPX file management over WiFi** — upload, browse, and delete `.gpx` files from any browser,
   no companion app or cable needed after initial setup
 - **Two WiFi modes** — the device can host its own access point (no router needed) or join your
@@ -88,7 +87,9 @@ A custom enclosure designed for this build is available at:
 [**Dragon Ball Radar**](https://makerworld.com/en/models/2776400-dragon-ball-radar)
 
 **Print settings**: PLA or PETG, 0.2mm layer height, 20% infill. Mounts the board face-up, with a
-cutout for the USB-C port and a recess for the LiPo underneath.
+cutout for the USB-C port and a recess for the LiPo underneath. The model's own 3MF profile prints the
+three white parts in ABS and the five small parts in PLA (0.2mm layers, 2 walls, 15% grid infill) —
+see [Printed parts](docs/bom.md#printed-parts).
 
 ---
 
@@ -122,10 +123,9 @@ cd db-radar
 pio run -e db-radar -t upload
 ```
 
-**Optional — Long Range scanning.** `pio run -e db-radar-lr -t upload` builds the same firmware with
-BLE 5 extended scanning, so a tag that transmits on the LE Coded PHY (e.g. a db-ball built with a `-lr`
-env) can also be found. It is opt-in, not in the releases, and not field-tested — see
-[docs/long_range.md](docs/long_range.md).
+The default build finds legacy (BLE 4.0) beacons only. To find a BLE 5 Long Range (Coded PHY) beacon such as the
+companion `db-radar-beacon` tag, build the `db-radar-lr` environment instead (`pio run -e db-radar-lr -t upload`).
+It differs only in its generated `sdkconfig.db-radar-lr`: extended scanning on, and 257-byte HCI event buffers.
 
 Already flashed and just want to update? Use the device's own web portal instead — open
 `http://<device-ip>/update` and upload the smaller, app-only OTA image from the same release (not
@@ -261,8 +261,8 @@ Measured directly from a clean build:
 
 - **[docs/manual.md](docs/manual.md)** — User manual: every mode, every setting, waypoints and
   hints, BLE beacon tracking, WiFi/GPX management, assembly steps, and what's coming next
-- **[docs/bom.md](docs/bom.md)** — Bill of materials, covering both the round and flat display variants (in progress)
-- **[docs/assembly.md](docs/assembly.md)** — Wiring diagrams and build photos (in progress)
+- **[docs/bom.md](docs/bom.md)** — Bill of materials for the round build: electronics, fasteners and the 8 printed parts
+- **[docs/assembly.md](docs/assembly.md)** — Wiring, solder joints, assembly order and bench test
 - **[docs/serial_commands.md](docs/serial_commands.md)** — Full serial console command reference
 - **[docs/bh880_module.md](docs/bh880_module.md)** — GPS module support: BH-880, BE-881, LC76G, and
   BN-880, protocol handling, module pinning

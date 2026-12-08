@@ -630,14 +630,18 @@ the correct pin — see the reboot note above and ADR-0032's addendum.
 
 BLE item finder, active at 50m zoom only: cyan arc gauge + buzzer sonar (tempo continuous and linear
 in dBm, not zoned — RSSI ≈ C − 20·log₁₀(d), so equal dBm steps are equal distance ratios) as a
-configured beacon MAC gets closer. NimBLE stack, ~25KB SRAM.
+configured beacon MAC gets closer, plus battery telemetry from beacons that send it (Manufacturer
+Specific Data, Company ID `0xFFFF` — see `docs/beacon_proximity.md`'s Battery Telemetry section;
+serial-only via `beacon status` so far, not yet on the HUD). NimBLE stack, ~25KB SRAM.
 
 **Three load-bearing warnings, easy to re-break**:
-- **The tag must advertise in Legacy (BLE 4.0) mode** (default `db-radar` env). Extended Advertisement/PHY Coded (BLE 5.0) is
-  completely invisible — indistinguishable from a dead tag (-127 dBm, silent). The opt-in **`db-radar-lr`** env
-  (`CONFIG_BT_NIMBLE_EXT_ADV` via `sdkconfig.lr.defaults`) also scans LE Coded — untested, see
-  [`docs/long_range.md`](docs/long_range.md). `beacon status` prints the scan mode, and disambiguates: high `Scan callbacks` with `0 matched target` means the scan is healthy and the tag
-  is the problem.
+- **The default build only sees Legacy (BLE 4.0) tags.** Extended Advertisement / PHY Coded (BLE 5.0)
+  is completely invisible to it — indistinguishable from a dead tag (-127 dBm, silent), because
+  `CONFIG_BT_NIMBLE_EXT_ADV` is not set in `sdkconfig.db-radar` (extended advertising costs SRAM). A
+  Coded-PHY tag such as `db-radar-beacon` needs the separate **`db-radar-lr`** environment
+  (`pio run -e db-radar-lr`, config in `sdkconfig.db-radar-lr` / `sdkconfig.lr.defaults`; see
+  [`docs/long_range.md`](docs/long_range.md)). `beacon status` prints the scan mode, and disambiguates: high `Scan callbacks` with `0 matched
+  target` means the scan is healthy and the tag is the problem.
 - **Passive scanning is load-bearing, not a power choice** — active scanning defers NimBLE's
   `onResult` callback until the scan response arrives for a legacy `ADV_IND` advertiser; passive
   delivers on the advertisement itself.

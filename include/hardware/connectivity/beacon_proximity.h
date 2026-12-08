@@ -75,6 +75,14 @@ struct BeaconState {
 
     // Legacy compatibility (for display only)
     float distance_m = 99.9f;        // Estimated distance in meters
+
+    // Battery telemetry, from the beacon's own advertisement (Manufacturer
+    // Specific Data, Company ID 0xFFFF — see db-radar-beacon's ble_beacon.h).
+    // 0-100 = a real reading from the beacon; 255 = unknown (no telemetry
+    // received yet, or the current target doesn't send it — e.g. a legacy
+    // db-radar-beacon build, or any other BLE tag). Not every beacon sends
+    // this, so always check for 255 before displaying it as a number.
+    uint8_t battery_percent = 255;
 };
 
 /**

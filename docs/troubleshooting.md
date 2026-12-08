@@ -125,10 +125,12 @@ deliberate and saved ~40KB SRAM. Do not "fix" this by switching back to standard
 2. If a specific target device is never found: `beacon status` disambiguates "the scan itself is
    broken" (near-zero scan callbacks) from "the scan works but never sees this device" (many
    callbacks, zero matching the target MAC) — the two look identical from the outside otherwise.
-3. The target device must advertise in **Legacy (BLE 4.0)** mode — BLE 5.0 Extended
-   Advertising/Coded PHY is invisible to this scanner and looks exactly like a dead/out-of-range
-   device. (Exception: the opt-in `db-radar-lr` env also scans LE Coded — see
-   [`docs/long_range.md`](long_range.md); `beacon status` shows which scan mode is running.)
+3. The default build (`db-radar`) receives only **Legacy (BLE 4.0)** advertisements
+   (`CONFIG_BT_NIMBLE_EXT_ADV` is not set in `sdkconfig.db-radar`). A **BLE 5.0 Extended / Coded PHY** tag
+   — including the companion `db-radar-beacon` — is invisible to it, and looks exactly like a dead tag:
+   build and flash the `db-radar-lr` environment instead (`pio run -e db-radar-lr -t upload`). If a target is
+   still not found with that build, it is a MAC mismatch, not an Adv Mode/PHY problem. See
+   `docs/beacon_proximity.md` for the SRAM tradeoff.
 
 **Full guide**: [`docs/beacon_proximity.md`](beacon_proximity.md).
 

@@ -9,9 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+**C++20 `volatile` warnings in `beacon_proximity.cpp` and `field_log.cpp` (2026-12-06)**
+
+Compound assignment (`x++`) and chained assignment (`a = b = 0`) on `volatile` objects rewritten as plain
+assignments: they are deprecated in C++20/23 (`-Wvolatile`). Behaviour unchanged; those variables are
+single-writer.
+
+*Not included*: the same work session also described adaptive beacon timing for slow (2 s) Long Range advertisers
+(lost-timeout, EMA τ and trend window scaled to the measured inter-arrival), a seek-to-end fix in
+`beacon_fix_log.cpp`'s CSV-header check, a download-abort fix in `gpx_server.cpp` and the same `volatile` cleanup
+in `device_manager.cpp`/`navigation.cpp`/`gpx_server.cpp` — none of that code reached this tree (checked
+2026-12-08). Still open; see ROADMAP.md.
+
 ### Added
 
-**Long Range (LE Coded PHY) scanning: new `db-radar-lr` env (2026-10-12)** — *written from sources; not built, not field-tested*
+**WiFi credentials saved only after a successful connection; LR env HCI buffers sized explicitly (2026-12-06)**
+
+`sdkconfig.lr.defaults` (the `db-radar-lr` env, see 2026-10-12 below) now also states
+`CONFIG_BT_NIMBLE_HCI_EVT_BUF_SIZE` / `CONFIG_BT_NIMBLE_TRANSPORT_EVT_SIZE` = 257 instead of relying on ESP-IDF's
+EXT_ADV default (the default env keeps 70), and the generated `sdkconfig.db-radar-lr` is committed like
+`sdkconfig.db-radar` (no longer git-ignored). `wifi_manager::connect()` no longer writes the SSID and
+password to NVS before the attempt: they are kept in RAM and persisted from `wifi_manager::update()` once an IP
+address has been obtained, and never after a timeout, so a mistyped password can no longer overwrite working saved
+credentials (and an unchanged set is not rewritten at every `autoConnect()`). Both envs build cleanly
+(2026-12-08, 0 warnings); not run on hardware. The extra RAM of the 257-byte HCI buffers (roughly 10-13 KB,
+heap-allocated at BLE init, so not in the static RAM figures) is an estimate, not a measurement.
+
+**Beacon battery telemetry, last known position on beacon loss (2026-11-04)**
+
+`beacon_proximity.cpp` now parses an optional Manufacturer Specific Data field from the matched
+beacon (Company ID `0xFFFF`, the Bluetooth SIG's reserved test value, plus one byte 0-100) into
+`BeaconState::battery_percent` (255 = unknown), shown by `beacon status` on the serial console (not yet on
+the HUD). When the beacon is lost, `beacon_fix_log::logLoss()` (new `src/utils/beacon_fix_log.cpp`)
+appends the last GPS fix, RSSI and estimated distance to `/sdcard/logs/beacon_last_fix.csv`, which the
+WiFi server already lists for download. Companion beacon firmware: the separate `db-radar-beacon` project
+(ESP32-C3, Coded PHY, 2000 ms interval, battery byte). Coded-PHY reception
+needs the `db-radar-lr` env (2026-10-12 below); `sdkconfig.db-radar` stays legacy-only. Documented in
+`docs/beacon_proximity.md`, `docs/troubleshooting.md` and `CLAUDE.md`. Builds cleanly (2026-12-08); not
+run on hardware.
+
+**Long Range (LE Coded PHY) scanning: new `db-radar-lr` env (2026-10-12)** — *builds (2026-12-08); not field-tested*
 
 New opt-in PlatformIO env `db-radar-lr` (`extends = env:db-radar`) that adds `sdkconfig.lr.defaults`
 (`CONFIG_BT_NIMBLE_EXT_ADV=y`) so esp-nimble-cpp scans through `ble_gap_ext_disc()` on 1M **and** LE Coded. The
@@ -19,9 +58,22 @@ default env, its sdkconfig and the release pipeline are unchanged. Other changes
 patch 4 (the extended-scan "forever" duration was truncated by a `uint16_t` to ~524 s; inert in the default env);
 `beacon_proximity.cpp` lowers the zone floor and sonar floor to −100 dBm only when `CONFIG_BT_NIMBLE_EXT_ADV` is set,
 fixes the stale boot message ("OUT_OF_RANGE < -85dBm") by printing the real thresholds, and reports the scan mode in
-the boot log and `beacon status`. Companion to db-ball's `-lr` firmware. Build impact (flash/SRAM) **not measured**;
-legacy sample rate under dual-PHY scanning **not measured**. Details and the list of what is unverified:
-[`docs/long_range.md`](docs/long_range.md); decision: [ADR-0035](docs/adr/0035-long-range-as-separate-env.md).
+the boot log and `beacon status`. Companion to db-ball's `-lr` firmware. Build impact (2026-12-08, static, vs
+`db-radar`): RAM 170,288 vs 168,368 bytes (+1.9 KB), flash 1,716,571 vs 1,724,567 bytes (−7.8 KB); the HCI pools are
+heap and not included. Legacy sample rate under dual-PHY scanning **not measured**. Details and the list of what is
+unverified: [`docs/long_range.md`](docs/long_range.md); decision: [ADR-0035](docs/adr/0035-long-range-as-separate-env.md).
+
+**Bill of materials and assembly instructions for the round build (2026-11-03)**
+
+`docs/bom.md` and `docs/assembly.md` replace the "coming soon" placeholders. Built from the model's
+3MF (author's parts list, fastener counts, slicer profile, per-part positions), the BH-880 wiring
+table, the Waveshare ESP32-S3-Touch-LCD-2.1 documentation and the existing code pins. Resolves the
+"5 V" wording in `bh880_module.md`: the BH-880 is fed 5 V by a boost converter from the board's 3.3 V
+rail, since the header's VBus pin is only live over USB. Parts whose role is deduced from size and
+position rather than stated by the model's author, and open questions (battery connector polarity,
+header pin numbering, push-button wiring), are marked as such in both documents. The README's
+3D Enclosure section now points at the 3MF's actual material profile (ABS and PLA) alongside its
+PLA/PETG recommendation.
 
 **GPX Generator tool: bounded map layout + tile provider swap (2026-08-15)**
 
@@ -421,6 +473,23 @@ crash, radar screen reached normally.
 
 ### Security
 
+**WiFi/GPX server: admin authentication, filename whitelist, per-device default AP password (2026-11-04)**
+
+Three findings from a security review of the WiFi stack, fixed together. (1) Every state-changing
+endpoint in `src/gpx/gpx_server.cpp` — including `/update` (unsigned firmware flash), `/upload`,
+`/delete/*` and `/reload` — was reachable with no credential. They now require HTTP Basic Auth, reusing
+the AP password the owner already manages under Settings > WiFi as the shared secret (username is not
+checked; comparison is constant-time). This is a mitigation, not TLS: the password travels base64-encoded
+on every request, and firmware images are still unsigned (no Secure Boot), so auth only gates who may submit
+one. (2) Filename validation moved from a blacklist of `..` and `/` to a whitelist of safe characters
+(`is_safe_filename`), and the log list in the web UI is built with DOM APIs and `textContent` instead of
+interpolating names into `innerHTML`/inline `onclick`. (3) Every unit shipped with the same hardcoded AP
+password `radar123`, published in the README; the default is now derived per device from the factory WiFi
+MAC (`radar-` + last three bytes in hex, via `deriveDefaultAPPassword()` in `settings_manager.cpp`), and
+`src/utils/diagnostics.cpp` prints the real configured credentials instead of the old literal strings.
+README, `docs/manual.md` and `docs/wifi_implementation_guide.md` updated to match. Not compiled or exercised
+on hardware.
+
 **Stripped real GPS coordinates from 18 tracked compass-calibration CSVs (2026-08-09)**
 
 `docs/calibration/*.csv` carried a `lat,lon` column pair with precise (7-decimal, sub-meter) real-world
@@ -451,6 +520,15 @@ same as before). Build verified clean, no other occurrences of these coordinates
 `src/`/`include/`.
 
 ### Changed
+
+**Removed dead `COMPASS_BUS_WIRE1` label from the DEV tab; corrected the GPS pin comment (2026-11-03)**
+
+`src/ui/dev_screen.cpp` carried a `#ifdef COMPASS_BUS_WIRE1` block that drew "I2C: Compass=Wire1(GPIO19/20)".
+Nothing defines that macro: it belonged to the dedicated-compass-bus experiment whose `cc-radar-compass`
+build environment was removed on 2026-03-14 (see `docs/compass.md`), so the label never rendered in any
+build and removing it changes no behavior. Separately, `include/core/system_config.h` commented the GPS
+UART pins as "LC76G UART"; the pins are shared by all four supported modules (BH-880, BE-881, LC76G,
+BN-880) and the module in use is a persisted runtime choice, so the comment now says that.
 
 **Renamed the build identity from `cc-radar` to `db-radar`, ahead of the public release (2026-08-09)**
 

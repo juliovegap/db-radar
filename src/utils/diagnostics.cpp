@@ -1725,6 +1725,11 @@ void handleBeaconCommand(const char* args) {
         Serial.printf("Zone: %s\n", beacon_proximity::zoneToString(state.zone));
         Serial.printf("Trend: %s\n", beacon_proximity::trendToString(state.trend));
         Serial.printf("Distance: %.1f m (legacy)\n", state.distance_m);
+        if (state.battery_percent <= 100) {
+            Serial.printf("Beacon battery: %u%%\n", (unsigned)state.battery_percent);
+        } else {
+            Serial.println("Beacon battery: unknown (no telemetry from this beacon)");
+        }
         Serial.printf("Last seen: %lu ms ago\n", state.last_seen_ms > 0 ? millis() - state.last_seen_ms : 0);
         Serial.println("---");
         Serial.printf("Sample rate: %.2f Hz (mean gap %.0f ms)\n",

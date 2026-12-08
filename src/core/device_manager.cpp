@@ -1298,7 +1298,7 @@ static void lvgl_flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t*
         const int64_t t0 = esp_timer_get_time();
         rotate90_tiled(color_p, g_fb[g_fb_back], w, h);
         const int64_t t1 = esp_timer_get_time();
-        s_rot_acc += (uint32_t)(t1 - t0);
+        s_rot_acc = s_rot_acc + (uint32_t)(t1 - t0);   // not += : -Wvolatile (C++20)
 
         // Pointer lies inside a framebuffer, so this sets cur_fb_index and returns —
         // no copy. It still invokes on_color_trans_done, so LVGL is released as before.
@@ -1306,7 +1306,7 @@ static void lvgl_flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t*
         esp_lcd_panel_draw_bitmap(g_device_state.panel_handle,
                                   0, 0, h, w, g_fb[g_fb_back]);
         g_fb_back ^= 1;
-        s_flush_acc += (uint32_t)(esp_timer_get_time() - t1);
+        s_flush_acc = s_flush_acc + (uint32_t)(esp_timer_get_time() - t1);
     } else if (g_rot_mode == RotMode::TILED && g_rot_buf[0] && g_rot_buf[1]) {
         const int w = area->x2 - area->x1 + 1;
         const int h = area->y2 - area->y1 + 1;
@@ -1321,7 +1321,7 @@ static void lvgl_flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t*
         const int64_t t0 = esp_timer_get_time();
         rotate90_tiled(color_p, stage, w, h);
         const int64_t t1 = esp_timer_get_time();
-        s_rot_acc += (uint32_t)(t1 - t0);
+        s_rot_acc = s_rot_acc + (uint32_t)(t1 - t0);   // not += : -Wvolatile (C++20)
 
         // Destination is the transposed rectangle: h wide, w tall.
         const int ver  = system_config::display::SCREEN_HEIGHT;
@@ -1329,12 +1329,12 @@ static void lvgl_flush_cb(lv_disp_drv_t* drv, const lv_area_t* area, lv_color_t*
         const int dy1  = ver - 1 - area->x2;
         esp_lcd_panel_draw_bitmap(g_device_state.panel_handle,
                                   dx1, dy1, dx1 + h, dy1 + w, stage);
-        s_flush_acc += (uint32_t)(esp_timer_get_time() - t1);
+        s_flush_acc = s_flush_acc + (uint32_t)(esp_timer_get_time() - t1);
     } else {
         // Start DMA transfer (asynchronous - callback will fire when done)
         const int64_t t1 = esp_timer_get_time();
         esp_lcd_panel_draw_bitmap(g_device_state.panel_handle, area->x1, area->y1, area->x2+1, area->y2+1, color_p);
-        s_flush_acc += (uint32_t)(esp_timer_get_time() - t1);
+        s_flush_acc = s_flush_acc + (uint32_t)(esp_timer_get_time() - t1);
     }
 
     // Increment FPS counter for navigation module

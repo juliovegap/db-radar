@@ -1132,7 +1132,7 @@ static bool constant_time_equal(const char* a, const char* b) {
     for (size_t i = 0; i < n; i++) {
         unsigned char ca = (i < la) ? (unsigned char)a[i] : 0;
         unsigned char cb = (i < lb) ? (unsigned char)b[i] : 0;
-        diff |= (unsigned char)(ca ^ cb);
+        diff = diff | (unsigned char)(ca ^ cb);   // not |= : -Wvolatile (C++20)
     }
     return diff == 0;
 }
@@ -1720,14 +1720,25 @@ static esp_err_t download_handler(httpd_req_t* req) {
         httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
         return ESP_FAIL;
     }
+    // Stop as soon as a chunk fails (client disconnected / cancelled the download):
+    // otherwise the loop kept reading the whole file off flash/SD for nobody, holding
+    // the single httpd task the whole time. ESP_FAIL tells httpd to close the socket;
+    // no terminating chunk, the connection is already gone.
     size_t n;
+    bool send_failed = false;
     while ((n = fread(buf, 1, 512, f)) > 0) {
-        httpd_resp_send_chunk(req, buf, (ssize_t)n);
+        if (httpd_resp_send_chunk(req, buf, (ssize_t)n) != ESP_OK) {
+            send_failed = true;
+            break;
+        }
     }
     free(buf);
     fclose(f);
-    httpd_resp_send_chunk(req, nullptr, 0);
-    return ESP_OK;
+    if (send_failed) {
+        Serial.printf("[GPX_SERVER] Download of %s aborted: client disconnected\n", filename);
+        return ESP_FAIL;
+    }
+    return httpd_resp_send_chunk(req, nullptr, 0);
 }
 
 // ============================================================================

@@ -182,9 +182,9 @@ manually once you've retrieved whatever you were tracking. See
 
 ## Building One
 
-For the full bill of materials, see [`docs/bom.md`](bom.md) (in progress); for enclosure/print
+For the full bill of materials, see [`docs/bom.md`](bom.md); for enclosure/print
 settings, see the [README's 3D Enclosure section](../README.md#3d-enclosure); for wiring diagrams,
-see [Assembly Instructions](assembly.md) (in progress). What follows is the
+see [Assembly Instructions](assembly.md). What follows is the
 assembly sequence itself, photo by photo — see
 [`assets/manual/README.md`](../assets/manual/README.md) for the exact shot list and file naming;
 each step below already names the file it's waiting on.

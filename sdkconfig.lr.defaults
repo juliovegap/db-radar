@@ -1,0 +1,29 @@
+# ============================================================================
+# sdkconfig.lr.defaults — extra ESP-IDF options for the Long Range env (db-radar-lr)
+#
+# Applied ON TOP of sdkconfig.defaults (platformio.ini passes both through
+# -DSDKCONFIG_DEFAULTS). The default env (db-radar) never reads this file.
+#
+# One option enables Long Range scanning, two more size the HCI buffers for it. The generated
+# sdkconfig.db-radar already has
+#   CONFIG_BT_NIMBLE_50_FEATURE_SUPPORT=y        (default y on ESP32-S3, ESP-IDF 5.5)
+#   CONFIG_BT_NIMBLE_LL_CFG_FEAT_LE_CODED_PHY=y  (default y)
+#   CONFIG_BT_NIMBLE_EXT_SCAN=y                  (default y)
+# so the controller and host can already receive LE Coded advertisements. What is missing is
+# CONFIG_BT_NIMBLE_EXT_ADV, which esp-nimble-cpp v1.4.1 uses as its ONLY switch between
+# ble_gap_disc() (legacy scan) and ble_gap_ext_disc() (extended scan, 1M + Coded).
+# The other two — HCI event buffer and transport event size — are 70 bytes in the default env, which
+# is too small for an extended advertising report (up to 255 bytes of data). ESP-IDF's own default
+# becomes 257 once EXT_ADV is on, but only for a sdkconfig generated from scratch; an existing
+# sdkconfig keeps whatever it had. Stating them here makes the -lr config independent of that.
+# Cost: roughly (257-70) x (30+8) bytes of internal RAM for the HCI pool plus (257-70) x 30 for the
+# transport pool, i.e. on the order of 10-13 KB — an estimate, not measured.
+# See docs/long_range.md and docs/adr/0035-long-range-as-separate-env.md.
+#
+# After editing this file, delete sdkconfig.db-radar-lr and rebuild — PlatformIO does not regenerate
+# the sdkconfig when only a defaults file changes (same as sdkconfig.defaults, see CLAUDE.md).
+# ============================================================================
+
+CONFIG_BT_NIMBLE_EXT_ADV=y
+CONFIG_BT_NIMBLE_HCI_EVT_BUF_SIZE=257
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_SIZE=257

@@ -192,7 +192,8 @@ void writerTask(void*) {
         State st = g_state;
 
         if (st == State::START_REQUESTED) {
-            g_head = g_tail = 0;
+            g_head = 0;
+            g_tail = 0;
             g_rows_queued = g_rows_written = g_rows_dropped = 0;
             g_file_bytes = 0;
             f = fopen(g_filename, "wb");

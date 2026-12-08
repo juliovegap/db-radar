@@ -135,7 +135,8 @@ namespace pins {
     constexpr int SD_CMD = 1;   // Shared with LCD_MOSI
     constexpr int SD_D0 = 42;
 
-    // GPS Module (LC76G UART)
+    // GPS Module UART (BH-880, BE-881, LC76G or BN-880 — the pinned module is a
+    // runtime choice, see gps_bh880::GpsModule). Same pins for all four.
     constexpr int GPS_TX = 43;  // ESP32 TX -> GPS RX
     constexpr int GPS_RX = 44;  // ESP32 RX -> GPS TX
     constexpr uint32_t GPS_BAUD = 115200;

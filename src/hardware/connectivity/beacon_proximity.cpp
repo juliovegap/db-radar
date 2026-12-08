@@ -2,6 +2,9 @@
 #include "settings_manager.h"
 #include "hardware/buzzer.h"
 #include "core/arduino_compat.h"
+#include "core/device_manager.h"    // getDeviceState().last_gps_data — last-known-position-on-loss
+#include "utils/beacon_fix_log.h"   // logLoss() — see that header for why this exists separately
+                                     // from field_log.cpp
 #include <time.h>          // NimBLEAttValue.h uses time_t without including this itself
 #include <NimBLEDevice.h>
 #include <esp_log.h>       // esp_log_level_set — silence NimBLE's per-scan INFO chatter
@@ -199,7 +202,7 @@ class BeaconScanCallback : public NimBLEAdvertisedDeviceCallbacks {
         // delivering anything" from "it is delivering, but never our target".
         // Those two have completely different causes and the distinction is not
         // otherwise observable from outside.
-        g_adv_callbacks++;
+        g_adv_callbacks = g_adv_callbacks + 1;
 
         if (g_raw_logging) {
             // Throttled — with duplicates off in a busy environment this fires
@@ -224,15 +227,34 @@ class BeaconScanCallback : public NimBLEAdvertisedDeviceCallbacks {
         if (!g_target_addr_valid) return;
         if (!(advertisedDevice->getAddress() == g_target_addr)) return;
 
-        g_target_callbacks++;
+        g_target_callbacks = g_target_callbacks + 1;
 
         const int rssi = advertisedDevice->getRSSI();
         const uint32_t now = millis();
+
+        // Battery telemetry (Manufacturer Specific Data, AD type 0xFF). Only
+        // recognizes our own beacon's format — Company ID 0xFFFF (the
+        // Bluetooth SIG's reserved internal/test value, not a real vendor
+        // ID; see db-radar-beacon's ble_beacon.h) followed by exactly 1
+        // battery-percent byte. Anything else — wrong length, a different
+        // Company ID, no manufacturer data at all — is left as "unknown"
+        // (255) rather than misread as a battery percentage; a third
+        // party's own 0xFF data in the same AD slot, or a future format
+        // change on the beacon side, should fail safe here, not display a
+        // garbage number.
+        uint8_t battery_percent = 255;
+        if (advertisedDevice->haveManufacturerData()) {
+            std::string mfg = advertisedDevice->getManufacturerData();
+            if (mfg.size() == 3 && (uint8_t)mfg[0] == 0xFF && (uint8_t)mfg[1] == 0xFF) {
+                battery_percent = (uint8_t)mfg[2];
+            }
+        }
 
         portENTER_CRITICAL(&g_state_mux);
         g_state.rssi_raw = (int8_t)rssi;
         g_state.found = true;
         g_state.last_seen_ms = now;
+        g_state.battery_percent = battery_percent;
         updateRSSI_EMA((int8_t)rssi, now);
         portEXIT_CRITICAL(&g_state_mux);
 
@@ -630,6 +652,12 @@ void resetState() {
     // Reset legacy
     g_state.distance_m = 99.9f;
 
+    // Reset battery telemetry — stale otherwise if the configured MAC
+    // changes to a beacon that doesn't send it (or hasn't sent its first
+    // sample yet), which would silently keep showing the previous
+    // beacon's last-known battery level.
+    g_state.battery_percent = 255;
+
     Serial.println("[BEACON] State reset complete");
 }
 
@@ -642,10 +670,19 @@ void update() {
 
     // Check if beacon was lost
     bool beacon_lost = false;
+    float last_rssi_before_reset = -127.0f;
+    float last_distance_before_reset = 99.9f;
     portENTER_CRITICAL(&g_state_mux);
     if (g_state.last_seen_ms > 0 && (now - g_state.last_seen_ms) > BEACON_LOST_TIMEOUT_MS) {
         if (g_state.zone != ProximityZone::OUT_OF_RANGE || g_state.rssi_ema > -127.0f) {
             beacon_lost = true;
+            // Captured before the resets below overwrite them — this is the
+            // last real reading, not the OUT_OF_RANGE placeholder it's about
+            // to become. Cheap float copies, safe to do inside the critical
+            // section; the actual SD write (which isn't) happens after it's
+            // released, below.
+            last_rssi_before_reset = g_state.rssi_ema;
+            last_distance_before_reset = g_state.distance_m;
             g_state.zone = ProximityZone::OUT_OF_RANGE;
             g_state.pending_zone = ProximityZone::OUT_OF_RANGE;
             g_state.pending_since_ms = 0;
@@ -662,6 +699,21 @@ void update() {
     portEXIT_CRITICAL(&g_state_mux);
     if (beacon_lost) {
         Serial.println("[BEACON] Beacon lost - resetting to OUT_OF_RANGE");
+
+        // Record where we were standing when contact dropped — see
+        // beacon_fix_log.h for why this isn't routed through field_log's
+        // ring-buffer/writer-task machinery. device_manager::getDeviceState()
+        // is read here the same unlocked way field_log.cpp's own high-rate
+        // task already reads it elsewhere in this codebase (GPSData is a
+        // plain-data struct — worst case is a slightly stale snapshot, not a
+        // crash — see device_manager.h); this read happens at most a handful
+        // of times per outing, not per tick, so it isn't adding meaningful
+        // new exposure to that existing, already-accepted pattern.
+        const GPSData& gps = device_manager::getDeviceState().last_gps_data;
+        beacon_fix_log::logLoss(gps.lat, gps.lon, gps.valid, gps.sats, gps.hdop,
+                                 gps.hasTime, gps.year, gps.month, gps.day,
+                                 gps.hour, gps.minute, gps.second,
+                                 last_rssi_before_reset, last_distance_before_reset);
     }
 
     // The scan runs continuously now, so there is no scan-completion event to hang

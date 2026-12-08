@@ -86,11 +86,18 @@ slider LVGL widget styles need their own light variants or just background/text 
 ## Planned
 
 ### Long Range (`db-radar-lr`) — validate on hardware
-**Status**: Implemented 2026-10-12, never built or run. First steps: `pio run -e db-radar-lr`, compare `beacon status`
+**Status**: Implemented 2026-10-12; builds cleanly (2026-12-08), never run on hardware. Next: compare `beacon status`
 sample rate and `memory stats` against `db-radar` with the same tag, test a Coded-transmitting tag (db-ball `-lr`) at
 distance, then calibrate the −100 dBm zone floor. Possible later: publish it from the release pipeline, fold it into
 the default env if it matches it on rate and memory. Detail: [`docs/long_range.md`](docs/long_range.md),
 [ADR-0035](docs/adr/0035-long-range-as-separate-env.md).
+
+### Beacon timing for slow (Long Range) advertisers — described, never landed
+**Status**: Open. A 2026-12-06 session described adaptive beacon timing (lost-timeout, EMA τ and trend window
+scaled to the measured inter-arrival, so a 2 s Coded-PHY tag isn't declared lost after two missed packets), a
+seek-to-end fix for `beacon_fix_log.cpp`'s CSV-header check, a `gpx_server.cpp` download-abort fix and more
+`-Wvolatile` cleanup, but that code is not in the tree (checked 2026-12-08). Redo before field-testing `db-radar-lr`.
+Detail: [CHANGELOG.md](CHANGELOG.md) (2026-12-06, *Not included*).
 
 ### Quests *(design substantially resolved, feature not yet built)*
 **Severity**: Feature — design largely settled, implementation not started

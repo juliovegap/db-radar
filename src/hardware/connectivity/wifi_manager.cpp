@@ -21,6 +21,10 @@ static uint32_t last_update_time = 0;
 
 static String saved_ssid;
 static String saved_password;
+// True between connect() and the first IP address obtained with those credentials.
+// The credentials are written to NVS only once the network has actually accepted
+// them (see update()); a wrong password must not overwrite a working saved one.
+static bool creds_pending_save = false;
 
 static esp_netif_t* sta_netif = nullptr;
 
@@ -123,9 +127,14 @@ bool init() {
 bool connect(const String& ssid, const String& password, uint32_t timeout_ms) {
     if (!is_initialized || !wifi_enabled || ssid.isEmpty()) return false;
 
-    settings_manager::saveWiFi(ssid, password);
+    // Keep the credentials in RAM for this attempt (the STA_START / reconnect
+    // handlers read them) but do NOT persist yet: saving before the network has
+    // accepted them meant one typo in the password replaced the previously working
+    // credentials in NVS, and the next boot's autoConnect() then failed for good.
+    // update() persists them after the first successful connection.
     saved_ssid = ssid;
     saved_password = password;
+    creds_pending_save = true;
 
     wifi_config_t wifi_config = {};
     strncpy((char*)wifi_config.sta.ssid, ssid.c_str(), sizeof(wifi_config.sta.ssid) - 1);
@@ -164,6 +173,7 @@ bool disconnect(bool forget) {
         saved_ssid = "";
         saved_password = "";
     }
+    creds_pending_save = false;
     connection_start_time = 0;
     updateStatus(ConnectionStatus::DISCONNECTED);
     return true;
@@ -216,9 +226,25 @@ void update() {
     if (!is_initialized || !wifi_enabled) return;
     last_update_time = millis();
 
+    // Persist credentials after the first successful connection with them. Done here
+    // (caller's task) rather than in the event handler: an NVS write from the small
+    // system-event task stack is not worth the risk.
+    if (creds_pending_save && current_status == ConnectionStatus::CONNECTED) {
+        creds_pending_save = false;
+        String stored_ssid, stored_password;
+        const bool have = settings_manager::getWiFi(stored_ssid, stored_password);
+        // autoConnect() also lands here with credentials that came from NVS: skip
+        // the write when nothing changed (flash wear).
+        if (!have || stored_ssid != saved_ssid || stored_password != saved_password) {
+            settings_manager::saveWiFi(saved_ssid, saved_password);
+            Serial.println("[WIFI_MGR] Credentials saved (connection succeeded)");
+        }
+    }
+
     // Timeout detection for CONNECTING state (event handler handles CONNECTED/RECONNECTING)
     if (current_status == ConnectionStatus::CONNECTING && hasTimedOut()) {
         connection_start_time = 0;
+        creds_pending_save = false;   // never persist credentials that did not connect
         updateStatus(ConnectionStatus::FAILED);
         esp_wifi_disconnect();
         Serial.println("[WIFI_MGR] Connection timeout");

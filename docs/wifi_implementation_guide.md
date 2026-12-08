@@ -57,13 +57,22 @@ The device creates its own WiFi access point. No router required.
 
 **Default credentials:**
 - SSID: `Radar-GPX`
-- Password: `radar123`
+- Password: generated per device from its WiFi MAC address (`radar-xxxxxx`), shown on
+  Settings → WiFi and changeable there. Every device gets a different default instead of
+  all units sharing one hardcoded password.
 
-These are hardcoded in `src/gpx/gpx_server.cpp`:
+The default password is derived in `src/utils/settings_manager.cpp`
+(`deriveDefaultAPPassword()`), only used when NVS has no saved value yet:
 ```cpp
-static const char* AP_SSID     = "Radar-GPX";
-static const char* AP_PASSWORD = "radar123";
+static void deriveDefaultAPPassword(char* out, size_t out_size) {
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(out, out_size, "radar-%02x%02x%02x", mac[3], mac[4], mac[5]);
+}
 ```
+SSID and password are both NVS-configurable from the settings UI (Settings → WiFi →
+"AP Network" / "AP Password" rows), not hardcoded — see `saveAPSSID()` / `saveAPPassword()`
+in `settings_manager.cpp`.
 
 **Enabling AP boot mode:**
 1. Go to Settings → WiFi → Access Point section
@@ -231,7 +240,8 @@ After any firmware flash (USB upload or OTA), the device always boots to radar m
   (`check_admin_auth()` / `require_admin_auth()` in `gpx_server.cpp`). Read-only browsing (`/`,
   `/list`, `/waypoints`, `/storage`, GPX downloads) does not, so viewing already-loaded caches
   doesn't repeatedly prompt for a password.
-- In AP mode, the WPA2 password (`radar123`) is the only barrier — anyone who knows it can reach the web server
+- In AP mode, the WPA2 password is both the network join secret and the HTTP admin secret — reusing
+  one credential rather than inventing a second with no UI of its own.
 - In STA mode, the device joins an existing network where the owner doesn't control who else is on
   it; the same HTTP Basic Auth check is what stops other devices on that network from reaching the
   admin endpoints, since WPA2 association is no longer a meaningful gate there.

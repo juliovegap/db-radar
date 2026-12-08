@@ -1,82 +1,86 @@
 # Bill of Materials
 
-Parts list for building a Dragon Ball Radar. It covers the **Round** variant, which is the one
-documented in detail in this repository. The rectangular **Flat** variant (320×240 / 240×320) is
-listed at the end as a placeholder.
+Parts for the **round build**: the Waveshare ESP32-S3-Touch-LCD-2.1 in the 3D-printed
+[Dragon Ball Radar enclosure](https://makerworld.com/en/models/2776400-dragon-ball-radar). Wiring and
+build order are in [`assembly.md`](assembly.md).
 
-> **Status of the data below.** Part identities, voltages, connectors and sizes come from this
-> repository (`README.md`, `manual.md`, `bh880_module.md`, `battery_monitoring.md`, `CHANGELOG.md`,
-> `system_config.h`). Items marked **⚠️ Verify** are *not* specified in the repo — confirm them against
-> the part you actually buy. No prices or supplier links are given: the repo has none and they change
-> often.
+**Sources.** The part list, fastener counts and print profile come from the model's own 3MF
+(description and slicer settings, file dated 2026-05-09). GPS module details come from
+[`bh880_module.md`](bh880_module.md); board connectors come from the
+[Waveshare documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2.1). Items that are
+inferred rather than stated by one of those sources are marked *(inferred)*.
 
-See [`docs/assembly.md`](assembly.md) for wiring and soldering, and the
-[README's GPS Module Options](../README.md#gps-module-options) for choosing a GPS module.
-
----
-
-## Round variant — Waveshare ESP32-S3-Touch-LCD-2.1 (480×480)
-
-### Required
-
-| # | Part | Qty | Key specs | Notes |
-|---|------|-----|-----------|-------|
-| 1 | **Waveshare ESP32-S3-Touch-LCD-2.1** | 1 | ESP32-S3 @ 240 MHz, 16 MB flash, 8 MB PSRAM, 2.1" 480×480 round IPS LCD (ST7701), capacitive touch (CST820), WiFi + Bluetooth, USB-C | Includes the RTC (PCF85063), IO expander (TCA9554), IMU (QMI8658), buzzer and battery charger (ETA6098) used by the firmware |
-| 2 | **GPS module** — pick **one** (see below) | 1 | UART on GPIO 43/44 | BH-880 is the primary/recommended module |
-| 3 | **DC boost converter** (MT3608) | 1 | 3.3 V in → 5 V out, trimmer-adjustable | Needed because the BH-880 requires 3.6–5.5 V. **⚠️ Verify** size (typically ~36 × 17 mm) and pad layout; not in the repo |
-| 4 | **LiPo battery** | 1 | 3.7 V, 1500 mAh recommended (tested), **MX1.25 2-pin** connector (J1) | Check polarity against the board's J1 before plugging in |
-| 5 | **Enclosure** (3D printed) | 1 set | PLA or PETG, 0.2 mm layers, 20% infill | [Dragon Ball Radar on MakerWorld](https://makerworld.com/en/models/2776400-dragon-ball-radar); USB-C cutout and LiPo recess underneath |
-| 6 | **M2 screws** | per enclosure design | — | Close the enclosure (manual, step 7). **⚠️ Verify** count and length against the model |
-| 7 | **M1.4 screws** | per enclosure design | — | Secure internal components (manual, step 7). **⚠️ Verify** count and length |
-| 8 | **Hookup wire** | ~1 m | Thin, flexible, AWG 26–28 | 6 conductors for the GPS cable + power leads for the boost converter |
-| 9 | **USB-C data cable** | 1 | Data-capable (not charge-only) | For flashing and serial console |
-
-### GPS module options (choose one)
-
-| Module | Type | Compass | Protocol | Power | Notes |
-|--------|------|---------|----------|-------|-------|
-| **BH-880** (Beitian) | GPS + compass | QMC5883L (I2C `0x0D`) | UBX binary | 3.6–5.5 V, ~20 mA | Primary. 28 × 28 × 11 mm, 12 g, 1.25 mm 6-pin connector. Enables Heading-Up |
-| **BE-881** | GPS + compass | QMC5883P (I2C `0x2C`) | UBX binary | **⚠️ Verify** (same family as BH-880) | Field-verified. May be sold as "BE-880". Pin order not documented in the repo |
-| **LC76G** | GPS only | None | NMEA / PAIR | **⚠️ Verify** | Field-verified. Simpler wiring (no I2C); navigation locked to North-Up |
-| **BN-880** | GPS + compass | HMC5883L (I2C `0x1E`) | NMEA / PAIR | **⚠️ Verify** | Supported in firmware but not field-verified; not on the first-boot picker (set via Settings or serial) |
-
-### Optional
-
-| Part | Qty | Purpose | Notes |
-|------|-----|---------|-------|
-| **microSD card** | 1 | Developer-mode logging only (`system_logger`, field log) | GPX waypoints are stored in on-board flash, not on the SD card. **⚠️ Verify** accepted card size/format |
-| **BLE tag (legacy advertising)** | 1+ | Beacon proximity ("find your own Drac ball") | Must advertise in **Legacy BLE 4.0** mode; BLE 5.0 extended advertising is invisible to the radar |
-| **Heat-shrink tubing / Kapton tape** | as needed | Insulating solder joints | Recommended when wiring the 1.25 mm connector |
-| **1.25 mm 6-pin connector + pigtail** | 1 | Plug-in connection to the GPS module | Alternative to soldering wires directly to the module pads |
-
-### Tools
-
-Fine-tip soldering iron, flux-core solder, tweezers, multimeter (needed to set the boost converter to
-5.0 V and verify continuity), calipers (to check the boost converter fits), 3D printer (or a print service).
+The flat rectangular-display variant (320×240) is **not** covered here: no enclosure or parts list
+exists for it yet.
 
 ---
 
-## Wiring summary (what each part connects to)
+## Electronics
 
-| From | To |
-|------|----|
-| GPS SDA / SCL | ESP32-S3 GPIO 15 / GPIO 7 (shared I2C bus) |
-| GPS TX / RX | ESP32-S3 GPIO 44 (RX) / GPIO 43 (TX) |
-| Boost converter IN+ / IN− | Board 3.3 V rail / GND |
-| Boost converter OUT+ / OUT− | GPS VCC (5 V) / GND |
-| LiPo | Board J1 (MX1.25) |
+| Part | Qty | Notes |
+|---|---|---|
+| Waveshare ESP32-S3-Touch-LCD-2.1, **flat touch panel** (SKU 28169) | 1 | The enclosure only fits the flat-panel version. The curved 2.5D panel (SKU 30697) is listed as "coming soon" by the model's author |
+| Beitian BH-880 GPS + compass (B1301N + QMC5883L) | 1 | 28×28×11 mm, 3.6–5.5 V supply. The BE-881, BN-880 and LC76G are supported by the firmware, but the enclosure was designed around the BH-880 — see [GPS Module Options](../README.md#gps-module-options) |
+| MakerHawk 3.7 V 1500 mAh LiPo | 1 | The enclosure's battery space is **49 × 40 mm**; check the thickness of any other cell before substituting |
+| 3.3 V → 5 V boost converter | 1 | Powers the BH-880 from the board's 3.3 V rail. The exact module is not specified by the model's author |
+| PBS-110 round push button | 1 | The author reports that units from different sellers feel noticeably different (AliExpress one more responsive than the Amazon one) |
+| SH1.0 12-pin connector + pre-crimped wires | 1 | Mates with the board's 12-pin header. The connector supplied with the board works; a spare set is recommended. Confirm "SH1.0" and "12 pin" when buying |
+| MX1.25 6-pin connector + pre-crimped wires | 1 | For the BH-880. The one supplied with the module works; a spare set is recommended. Confirm "MX1.25" and "6 pin" |
+| microSD card | 0–1 | Optional. Used for dev-mode logs; GPX files live in on-board flash |
 
-Full detail and step-by-step soldering: [`docs/assembly.md`](assembly.md).
+The board already includes the display, CST820 touch controller, PCF85063 RTC, QMI8658 IMU,
+TCA9554 I/O expander, buzzer, SD slot and battery charger — nothing else needs buying for those.
+
+## Fasteners
+
+| Fastener | Qty | Use |
+|---|---|---|
+| M2 × 12 mm | 4 | Secure the board to the enclosure |
+| M2 × 10 mm | 7 | Close the enclosure |
+| M2 × 5 mm | 2 | Sliding switch mechanism |
+| M1.4 × 5 mm | 4 | Secure the GPS module and the boost converter |
+
+17 screws in total. No threaded inserts are listed; the screws go straight into the printed plastic.
+
+Optional stand: 2 × M2 × 4 mm (the stand is not part of the main 3MF).
 
 ---
 
-## Flat variant — rectangular display (320×240 / 240×320)
+## Printed parts
 
-**Not yet documented.** The firmware supports a second hardware variant selected by a single
-`#define` in `include/core/system_config.h` (see [`docs/configuration.md`](configuration.md)), but the
-repository does not list the specific board, display or pin assignments for it. The GPS, boost
-converter, battery and enclosure-independent parts above are expected to carry over, but this has
-not been confirmed — **⚠️ Verify** before ordering.
+The 3MF contains **8 objects** on two plates, sliced for a Bambu Lab X1 Carbon (0.4 mm nozzle,
+0.20 mm layers, 2 walls, 15 % grid infill). The author's parts list says "7 parts"; which one that
+count excludes is not stated. Object names in the file are generic (`radar-SOLID-1` … `-8`), so the
+role column below is *(inferred)* from each object's size, position in the author's assembly and mesh
+shape. Sizes are bounding boxes in mm.
+
+| Object | Plate | Size (x · y · z) | Material and orientation | Role *(inferred)* |
+|---|---|---|---|---|
+| SOLID-4 | 1 | 97.0 × 91.4 × 11.0 | White ABS, tree supports, upright | Rear base: four large posts for the board and several small posts around the rim |
+| SOLID-5 | 1 | 97.0 × 91.4 × 12.8 | White ABS, tree supports, printed upside down | Front bezel with a round opening for the display; overlaps the base by 1.8 mm |
+| SOLID-1 | 1 | 13.3 × 18.0 × 18.0 | White ABS, tree supports, printed standing on end | Push-button housing on the top edge (the knob in the author's photos) |
+| SOLID-7 | 2 | 36 × 28 × 2 | Orange PLA | Flat plate as wide (28 mm) as the BH-880: GPS mount |
+| SOLID-6 | 2 | 17 × 17 × 2 | Orange PLA, printed upside down | Small bracket, candidate for the boost converter |
+| SOLID-2 | 2 | 7.2 × 16 × 15.2 | Orange PLA, rotated 90° | Sliding switch mechanism, edge opposite the button |
+| SOLID-3 | 2 | 10 × 29 × 3.7 | Orange PLA | Slider of the same mechanism |
+| SOLID-8 | 2 | 17.2 × 4.65 × 2.9 | Orange PLA, printed upside down | Small part near the rim; role not identified |
+
+**Print profile in the 3MF.** Plate 1 (white parts) uses Generic ABS at 270 °C nozzle / 90 °C bed on a
+high-temperature plate. Plate 2 (small parts) uses Bambu PLA Basic at 220 °C nozzle / 55 °C bed. Each
+plate uses a single filament. This differs from the README's 3D Enclosure section (PLA or PETG, 20 %
+infill); use whichever material you can print reliably, and note that PETG for the white parts is an
+untested alternative to the author's ABS.
+
+The author's photos also show a red curved piece on the lower edge of the bezel; it cannot be matched
+to any of the eight objects in this file.
+
+---
+
+## Not yet verified
+
+- Exact module and rating of the boost converter.
+- Polarity of the board's MX1.25 battery connector (not stated by Waveshare or in this repository).
+- Function of SOLID-2, -3, -6, -7 and -8, and the 8-objects-versus-7-parts discrepancy.
 
 ---
 

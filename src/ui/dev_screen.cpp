@@ -277,14 +277,6 @@ void createDevTab(lv_obj_t* parent) {
 
     int y_offset = 0;
 
-#ifdef COMPASS_BUS_WIRE1
-    lv_obj_t* build_label = lv_label_create(parent);
-    lv_label_set_text(build_label, "I2C: Compass=Wire1(GPIO19/20)");
-    lv_obj_set_style_text_color(build_label, lv_color_hex(0xFF8800), 0);
-    lv_obj_align(build_label, LV_ALIGN_TOP_LEFT, 0, y_offset);
-    y_offset += 25;
-#endif
-
     // Load saved settings from cache to initialize logging toggle
     const auto& settings = settings_manager::getSettings();
 

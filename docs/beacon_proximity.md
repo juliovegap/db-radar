@@ -194,6 +194,13 @@ on a schedule, and a dropped one must widen that sample's weight rather than ske
 about 5× faster *and* smoother, because it now averages more samples over that time. Nothing uses raw
 RSSI.
 
+**Slow advertisers (Long Range tags).** The τ values above are *floors*. For the companion Coded-PHY tag,
+which advertises every 2000 ms (0.5 Hz), a fixed τ = 0.5 s gives α = 0.98 per sample — no smoothing at
+all — so both τ are raised to `max(τ, k × measured interval)`: k = 1.5 for `rssi_ema`, k = 2.0 for
+`rssi_display`. At 2 s that is τ ≈ 3 s and 4 s. A beacon heard faster than ~3 Hz is unaffected, because
+the floor wins. Not measured on hardware; the factors came from a numeric simulation of the filter, not
+from field data.
+
 **The split is decision vs presentation, not just fast vs slow.** `rssi_ema` feeds zone classification
 and trend, both of which have their own hysteresis/confirmation downstream — so for those, latency
 hurts and noise does not. `rssi_display` feeds the ring width *and*, as of 2026-07-31, the sonar tempo
@@ -208,8 +215,8 @@ Zones prevent rapid oscillation at zone boundaries:
 
 | Zone | RSSI Threshold | Role |
 |------|---------------|------|
-| OUT_OF_RANGE | < -90 dBm (**< -100 dBm in the `db-radar-lr` build**) | Silent, no ring |
-| VERY_FAR | -90 to -85 dBm (-100 to -85 in the LR build) | — |
+| OUT_OF_RANGE | < -90 dBm | Silent, no ring |
+| VERY_FAR | -90 to -85 dBm | — |
 | FAR | -85 to -75 dBm | — |
 | MEDIUM | -75 to -65 dBm | — |
 | CLOSE | ≥ -65 dBm | Solid fill + ball + star |
@@ -240,27 +247,48 @@ different again at any other rate.)
 
 Available via serial: `beacon trend`
 
-## ⚠️ The tag MUST advertise in Legacy (BLE 4.0) mode
+## Legacy tags (default build) and Coded PHY tags (`db-radar-lr` build)
 
-> **Exception: the `db-radar-lr` env** (added 2026-10-12, not field-tested) sets `CONFIG_BT_NIMBLE_EXT_ADV` and
-> scans 1M and LE Coded; there a Coded tag *is* visible. Everything below describes the **default** `db-radar`
-> env. See [long_range.md](long_range.md). `beacon status` prints which scan mode the running firmware has.
-
+**Default build (`db-radar`): the tag MUST advertise in Legacy (BLE 4.0) mode.**
 `CONFIG_BT_NIMBLE_EXT_ADV` is **not set** in `sdkconfig.db-radar`, so this firmware compiles the
 `ble_gap_disc()` path and can only receive **legacy** advertisements. If the tag's configurator app is
 switched to *Extend Advertisement (BLE 5.0)* or *PHY Coded (BLE 5.0)*, the radar will not see it
 **at all** — and the symptom is indistinguishable from a dead tag: RSSI pinned at -127 dBm,
 OUT_OF_RANGE, silent, with everything else in the system reporting perfectly healthy.
 
-Diagnose it with `beacon status`: **`Scan callbacks: N total, 0 matched target`** with a large N means
-the scan is working fine and the tag is simply invisible to it — check the tag's Adv Mode before
-suspecting anything in this firmware.
+**Long Range build (`db-radar-lr`): Coded PHY tags, such as the companion `db-radar-beacon`.**
+Build and flash it with `pio run -e db-radar-lr -t upload`. It is the same firmware with a different
+generated config, `sdkconfig.db-radar-lr`: `CONFIG_BT_NIMBLE_EXT_ADV=y` (so `NimBLEScan::start()` in
+esp-nimble-cpp v1.4.1 calls `ble_gap_ext_disc()` and scans the 1M **and** Coded PHY at once; legacy tags
+still work, address-for-address) and 257-byte HCI event / transport buffers, because an extended report
+can carry up to 255 bytes of data. Extended advertising costs SRAM, which is why the default build keeps
+it off; the cost of this build has not been measured on a real build — check PlatformIO's RAM summary
+after building it. See `sdkconfig.lr.defaults` for how the config is regenerated.
 
-Enabling BLE 5.0 extended advertising means turning on `CONFIG_BT_NIMBLE_EXT_ADV`, which changes the scan
-to `ble_gap_ext_disc()` (1M **and** Coded) and may cost SRAM and legacy sample rate (neither measured). So it is
-**not** in the default env: legacy advertising is what a proximity beacon normally wants and this project's SRAM
-budget is tight. It is available as the opt-in `db-radar-lr` env instead — see [long_range.md](long_range.md) and
-[ADR-0035](adr/0035-long-range-as-separate-env.md).
+Diagnose it with `beacon status`: **`Scan callbacks: N total, 0 matched target`** with a large N means
+the scan is working fine and the tag is simply invisible to it — in the default build check the tag's
+Adv Mode / PHY first (a Coded-PHY tag needs the `db-radar-lr` build), then its advertising address.
+
+## Battery Telemetry
+
+Beacons that send it (db-radar-beacon does, from its battery ADC — see that project's README) ride
+their charge percentage in the advertisement itself, as Manufacturer Specific Data (AD type 0xFF):
+Company ID `0xFFFF` (the Bluetooth SIG's reserved internal/interoperability-test value, not a real
+assigned vendor ID — neither side of this is a commercial product) followed by exactly 1 byte,
+0-100. `BeaconScanCallback::onResult()` parses this for the matched target only (not every
+advertisement in range) via `NimBLEAdvertisedDevice::haveManufacturerData()`/`getManufacturerData()`,
+and only accepts it when the Company ID and length match exactly — a tag that sends no manufacturer
+data, or sends some other Company ID's data in that slot, fails safe to "unknown" rather than having
+3 unrelated bytes misread as a percentage.
+
+`BeaconState::battery_percent`: 0-100 for a real reading, 255 for unknown (no telemetry received
+yet, the current target doesn't send it, or `resetState()` just ran — e.g. after a MAC change, so a
+new target's state doesn't inherit the previous one's last-known battery level). Surfaced today via
+`beacon status` on the serial console; **not yet shown in the on-screen HUD** — the proximity ring is
+hand-drawn raw LVGL (`lv_draw_rect`/`lv_draw_polygon` in `navigation.cpp`, no existing text label to
+extend), and adding a new on-screen element there without being able to see it rendered on a real
+display felt like the wrong place to guess. A text label showing `state.battery_percent` somewhere in
+that HUD is a reasonable follow-up for whoever can actually look at a screen while doing it.
 
 ## BLE Scanning — one continuous passive scan
 
@@ -291,7 +319,11 @@ Current configuration:
   `getAddress().toString()` + lowercase `String` comparison — two heap allocations per callback — was
   no longer viable.
 - **Timeout**: beacon marked lost after **5 seconds** (was 15 s; at 5–10 Hz that is 25–50 missed
-  advertisements, which is unambiguous).
+  advertisements, which is unambiguous). For slow advertisers this is stretched to **4 × the measured
+  mean inter-arrival** (8 s for the 2000 ms Long Range tag), capped at 20 s, so two missed packets at the
+  edge of Coded-PHY range no longer count as "lost" (and no longer write a row to
+  `beacon_last_fix.csv`). Until the second packet has been heard the interval is unknown and the plain
+  5 s applies.
 
 **Expected**: 2 Hz → ~5 Hz, or ~10 Hz if the tag's advertising interval is reconfigured to 100 ms.
 Verify with `beacon status`, which now reports the **measured** mean inter-arrival in both ms and Hz.
@@ -396,7 +428,8 @@ beacon reset                 - Reset all smoothing and trend state
 
 `beacon status` and `beacon debug` report `Scan callbacks: N total, M matched target` and
 `Sample rate: X.XX Hz` — the direct read-out of whether the continuous scan is actually delivering
-advertisements. See *The tag MUST advertise in Legacy (BLE 4.0) mode* below for how to read them.
+advertisements. See *Legacy tags (default build) and Coded PHY tags (`db-radar-lr` build)* below for how
+to read them.
 
 ## Task Integration
 
